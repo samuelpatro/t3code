@@ -57,6 +57,8 @@ const FOCUS_IDLE = "5 seconds";
 const CAPTURE_DRAW_WAIT = "1 second";
 /** Most waits settle within a frame or two of this, so a quick one is never prodded. */
 const PAINT_NUDGE_FIRST_MS = 250;
+/** A hidden tab may draw nothing until prodded, so only a plain read gets the time to settle first. */
+const PAINT_NUDGE_HIDDEN_MS = 16;
 /** A long wait, such as a page awaiting a timer, is prodded less often as it goes on. */
 const PAINT_NUDGE_LONGEST_MS = 2_000;
 /** Electron's capture has no deadline and a cold guest can stall one, so a second may follow. */
@@ -450,7 +452,9 @@ export const make = Effect.gen(function* () {
   /** By guest rather than attachment, since reopening DevTools reattaches the same guest. */
   const nativeCaptures = new WeakMap<Electron.WebContents, number>();
   const startNudging = (tab: AttachedTab) => {
-    tab.nudging ??= runFork(nudgePaint(tab, PAINT_NUDGE_FIRST_MS));
+    tab.nudging ??= runFork(
+      nudgePaint(tab, isShown(tab.key) ? PAINT_NUDGE_FIRST_MS : PAINT_NUDGE_HIDDEN_MS),
+    );
   };
 
   const endNudging = (tab: AttachedTab) => {
@@ -491,7 +495,10 @@ export const make = Effect.gen(function* () {
             };
             webContents.capturePage().then(settled, settled);
           }
-          return nudgePaint(tab, Math.min(delayMs * 2, PAINT_NUDGE_LONGEST_MS));
+          return nudgePaint(
+            tab,
+            Math.min(Math.max(delayMs * 2, PAINT_NUDGE_FIRST_MS), PAINT_NUDGE_LONGEST_MS),
+          );
         }),
       ),
     );
